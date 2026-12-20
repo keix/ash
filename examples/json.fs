@@ -40,8 +40,8 @@
 \ round-trip, json>int converts the ones that are integers, and the
 \ rest stay readable through json>number. Strings decode on the way
 \ in -- \n and friends become their bytes, \uXXXX becomes UTF-8, a
-\ surrogate pair becomes one character -- and re-escape on the way
-\ out, so a parse-then-write cycle is faithful.
+\ surrogate pair becomes one character and a lone one U+FFFD -- and
+\ re-escape on the way out, so a parse-then-write cycle is faithful.
 
 \ ---- configuration: define any of these first to override ----
 
@@ -129,8 +129,12 @@ variable jdepth
 
 : j4hex ( -- n ) 0 4 0 do 16 * jch jhex + jnext loop ;
 
-: jpair? ( n -- n' )    \ fold a surrogate pair into one code point
-  dup 55296 56320 within 0= if exit then
+\ a surrogate pair folds into one code point; a surrogate that has
+\ no partner becomes U+FFFD, so what comes out is always UTF-8
+
+: jsurrogate ( n -- n' )
+  dup 55296 57344 within 0= if exit then
+  dup 56320 57344 within if drop 65533 exit then
   jpos @ >r
   jch [char] \ = if jnext jch [char] u = if jnext
     j4hex dup 56320 57344 within if
@@ -138,7 +142,7 @@ variable jdepth
       swap 55296 - 10 lshift swap 56320 - + 65536 + exit
     then drop
   then then
-  r> jpos ! ;
+  r> jpos ! drop 65533 ;
 
 : jutf8, ( n -- )
   dup 128 < if jtext, exit then
@@ -161,7 +165,7 @@ variable jdepth
   dup [char] n = if drop 10 jtext, exit then
   dup [char] r = if drop 13 jtext, exit then
   dup [char] t = if drop  9 jtext, exit then
-  [char] u = if j4hex jpair? jutf8, exit then
+  [char] u = if j4hex jsurrogate jutf8, exit then
   jbad ;
 
 : jstring ( -- a u )    \ jpos sits on the opening quote
